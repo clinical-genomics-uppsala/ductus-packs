@@ -64,6 +64,15 @@ parameters:
     required: true
     type: string
     default: "{{ config_context.processing_api_analysis_update_status_url }}"
+  process_settings:
+    required: true
+    type: object
+    default: "{{ config_context.process_settings_remote_cluster[process_location] }}"
+  gateway_api_key:
+    required: true
+    type: string
+    default: "{{ config_context.gateway_api_key_remote_cluster[process_location] }}"
+    secret: true
   mail_bioinfo:
     required: true
     type: string
