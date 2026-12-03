@@ -115,8 +115,8 @@ tasks:
         do: run_pipeline
       - when: <% failed() %>
         publish:
-          - stderr: <% result() %>
-          - failed_step: "poll_create_folder_status"
+          - stderr: "job_id=<% (result().result or dict()).get('job_id') %>, state=<% (result().result or dict()).get('state') %>, command=<% (result().result or dict()).get('command') %>"
+          - failed_step: "poll_create_folder_status -- couldn't create analysis folder <% ctx(analysis_folder_path) %>"
         do:
           - bioinfo_error_notifier
           - update_processing_status_failed
@@ -157,6 +157,9 @@ tasks:
       - when: <% succeeded() %>
         do: generate_outbox_path
       - when: <% failed() %>
+        publish:
+          - stderr: "job_id=<% (result().result or dict()).get('job_id') %>, state=<% (result().result or dict()).get('state') %>, command=<% (result().result or dict()).get('command') %>"
+          - failed_step: "poll_analysis_status -- analysis failed for <% ctx(analysis_name) %>"
         do:
           - bioinfo_error_notifier
           - wp_error_notifier
@@ -208,6 +211,9 @@ tasks:
       - when: <% succeeded() %>
         do: sync_data_to_outbox
       - when: <% failed() %>
+        publish:
+          - stderr: "job_id=<% (result().result or dict()).get('job_id') %>, state=<% (result().result or dict()).get('state') %>, command=<% (result().result or dict()).get('command') %>"
+          - failed_step: "poll_create_outbox_status -- couldn't create outbox folder <% ctx(outbox_folder) %>"
         do:
           - bioinfo_error_notifier
           - update_processing_status_failed
@@ -246,6 +252,9 @@ tasks:
       - when: <% succeeded() %>
         do: set_ready_for_download
       - when: <% failed() %>
+        publish:
+          - stderr: "job_id=<% (result().result or dict()).get('job_id') %>, state=<% (result().result or dict()).get('state') %>, command=<% (result().result or dict()).get('command') %>"
+          - failed_step: "poll_sync_to_outbox_status -- sync to outbox failed for <% ctx(outbox_folder) %>"
         do:
           - bioinfo_error_notifier
           - update_processing_status_failed
@@ -277,7 +286,7 @@ tasks:
       - when: <% failed() %>
         publish:
           - stderr: "generate cold storage path failed"
-          - failed_step: generate_cold_storage_path=Couldn't generate cold storage path
+          - failed_step: "generate_cold_storage_path -- Couldn't generate cold storage path"
         do:
           - bioinfo_error_notifier
 
@@ -309,6 +318,9 @@ tasks:
       - when: <% succeeded() %>
         do: sync_data_to_cold_storage
       - when: <% failed() %>
+        publish:
+          - stderr: "job_id=<% (result().result or dict()).get('job_id') %>, state=<% (result().result or dict()).get('state') %>, command=<% (result().result or dict()).get('command') %>"
+          - failed_step: "poll_create_cold_storage_status -- couldn't create cold storage folder <% ctx(cold_storage_folder) %>"
         do:
           - bioinfo_error_notifier
 
@@ -342,6 +354,9 @@ tasks:
       uppmax_api_key: <% ctx(gateway_api_key) %>
     next:
       - when: <% failed() %>
+        publish:
+          - stderr: "job_id=<% (result().result or dict()).get('job_id') %>, state=<% (result().result or dict()).get('state') %>, command=<% (result().result or dict()).get('command') %>"
+          - failed_step: "poll_sync_to_cold_storage_status -- sync to cold storage failed for <% ctx(cold_storage_folder) %>"
         do:
           - bioinfo_error_notifier
 

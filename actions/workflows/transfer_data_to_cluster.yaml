@@ -17,6 +17,8 @@ input:
   - processing_api_analysis_task_url
   - processing_api_analysis_samples_url
   - processing_api_analysis_update_status_url
+  - process_settings
+  - gateway_api_key
   - mail_bioinfo
   
 
@@ -25,9 +27,16 @@ vars:
   - stderr: null
   - fastq_files: null
   - analysis_information: null
-  - upload_path: null
+  - analysis_subpath: null
+  - inbox_path: null
+  - remote_upload_path: null
   - samples_and_settings: null
-  
+  - process_host_proj_path: <% ctx(process_settings).get('process_host_proj_path') %>
+  - process_host_url: <% ctx(process_settings).get('process_host_url') %>
+  - process_host_gateway_port: <% ctx(process_settings).get('process_host_gateway_port') %>
+  - job_status_url: <% ctx(process_settings).get('job_status_url') %>
+  - create_folder_status_url: null
+
 tasks:
   get_fastq_file_list:
     action: core.local
@@ -45,28 +54,30 @@ tasks:
         do:
           - bioinfo_error_notifier
  
-  get_analysis_path:
+  get_upload_path:
     action: core.local
     input:
       cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_task_url) %>?analysis_name=<% ctx(analysis_name) %> | python3 -c 'import sys; import json; data=json.load(sys.stdin); print(f\"\"\"/{data[\"workpackage\"]}_{data[\"analysis\"]}/{data[\"analysis_name\"]}\"\"\")'"
     next:
       - when: <% succeeded() %>
-        publish: upload_path=<% result().stdout %>
+        publish:
+          - analysis_subpath: <% result().stdout %>
+          - inbox_path: <% regex("/+").replace(concat(ctx(process_host_proj_path), "/inbox/", result().stdout), "/") %>
+          - remote_upload_path: <% regex("/+").replace(concat(ctx(upload_path_prefix), "/", result().stdout), "/").trimLeft("/") %>
         do:
           - create_staging_folder
       - when: <% failed() %>
         publish:
           - stderr: <% result() %>
-          - failed_step: "get_analysis_path  -- Couldn't generate analysis path <% ctx(analysis_name) %>, <% result() %>"
+          - failed_step: "get_upload_path -- Couldn't generate upload paths for <% ctx(analysis_name) %>, <% result() %>"
         do:
           - bioinfo_error_notifier
-  
 
   create_staging_folder:
     join: all
     action: core.local
     input:
-      cmd: "mkdir -p  <% ctx(upload_hospital_staging_path) %><% ctx(upload_path) %>/fastq"
+      cmd: "mkdir -p  <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>/fastq"
     next:
       - when: <% succeeded() %>
         do:
@@ -82,39 +93,82 @@ tasks:
   create_json_file_staging:
     action: core.local
     input:
-      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_task_url) %>?analysis_name=<% ctx(analysis_name) %>  > <% ctx(upload_hospital_staging_path) %><% ctx(upload_path) %>/samples_and_settings.json"
+      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_task_url) %>?analysis_name=<% ctx(analysis_name) %>  > <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>/samples_and_settings.json"
     next:
       - when: <% succeeded() %>
         do:
-          - update_processing_status_being_uploaded
+          - staging_completed
       - when: <% failed() %>
         publish:
           - stderr: <% result() %>
-          - failed_step: "create_json_file -- Couldn't create json file in <% ctx(upload_hospital_staging_path) %><% ctx(upload_path) %>"
+          - failed_step: "create_json_file -- Couldn't create json file in <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>"
         do:
           - bioinfo_error_notifier
-      
+
   link_fastq_files_staging:
     with:
       items: <% ctx(fastq_files) %>
     action: core.local
     input:
-      cmd: "ln -s -t <% ctx(upload_hospital_staging_path) %><% ctx(upload_path) %>/fastq <% item() %>"
+      cmd: "ln -s -t <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>/fastq <% item() %>"
     next:
       - when: <% failed() %>
         publish:
           - stderr: "The linking of fastq files from hospital to transfer staging failed."
-          - failed_step: "link_fastq_files_staging -- couldn't link fastq-file(s) to <% ctx(upload_hospital_staging_path) %><% ctx(upload_path) %>/fastq/"
+          - failed_step: "link_fastq_files_staging -- couldn't link fastq-file(s) to <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>/fastq/"
         do:
           - bioinfo_error_notifier
       - when: <% succeeded() %>
         do:
-          - update_processing_status_being_uploaded 
+          - staging_completed
 
+  staging_completed:
+    join: all
+    action: core.noop
+    next:
+      - when: <% succeeded() and ctx(upload_copy_method) = "remote" %>
+        do:
+          - create_inbox_experiment_dir
+      - when: <% succeeded() and ctx(upload_copy_method) = "local" %>
+        do:
+          - update_processing_status_being_uploaded
+
+  create_inbox_experiment_dir:
+    action: core.local
+    input:
+      cmd: >
+        curl -s -X POST --data '{"path": "<% ctx(inbox_path) %>" }'
+        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
+        -H 'apikey: <% ctx(gateway_api_key) %>'
+    next:
+      - when: <% succeeded() %>
+        publish: create_folder_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        do:
+          - poll_create_inbox_experiment_dir
+      - when: <% failed() %>
+        publish:
+          - stderr: <% result() %>
+          - failed_step: "create_folders -- Couldn't create inbox folder <% ctx(inbox_path) %>"
+        do:
+          - bioinfo_error_notifier
+
+  poll_create_inbox_experiment_dir:
+    action: ductus.poll_status
+    input:
+      url: <% ctx(create_folder_status_url) %>
+      uppmax_api_key: <% ctx(gateway_api_key) %>
+    next:
+      - when: <% succeeded() %>
+        do: update_processing_status_being_uploaded
+      - when: <% failed() %>
+        publish:
+          - stderr: "job_id=<% (result().result or dict()).get('job_id') %>, state=<% (result().result or dict()).get('state') %>, command=<% (result().result or dict()).get('command') %>"
+          - failed_step: "poll_create_inbox_experiment_dir -- couldn't create inbox folder <% ctx(inbox_path) %>"
+        do:
+          - bioinfo_error_notifier
 
   update_processing_status_being_uploaded:
     action: core.local
-    join: all
     input:
       cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"BU\"}' -H 'Content-Type: application/json' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
     next:
@@ -131,18 +185,17 @@ tasks:
         do:
           - transfer_staging_dir_to_local
 
-
   transfer_staging_dir_to_remote:
      action: core.local
      input:
        cwd: <% ctx(upload_hospital_staging_path) %>
-       cmd:  "rsync -vcrRL -e 'ssh -i <% ctx(upload_key) %>'  ./.<% ctx(upload_path) %> <%  ctx(upload_user) %>@<% ctx(upload_host) %>:<% ctx(upload_path_prefix) %>"
+       cmd:  "rsync -vcrL -e 'ssh -i <% ctx(upload_key) %>'  ./.<% ctx(analysis_subpath) %>/ <%  ctx(upload_user) %>@<% ctx(upload_host) %>:<% ctx(remote_upload_path) %>/"
        timeout: 86400
      next:
        - when: <% failed() %>
          publish:
            - stderr: "The transfer of fastq files from hospital to <% ctx(process_location) %> failed."
-           - failed_step: "transfer_staging_dir -- couldn't transfer fastq-file(s) to <% ctx(upload_path) %> on <% ctx(process_location) %>"
+           - failed_step: "transfer_staging_dir -- couldn't transfer fastq-file(s) to <% ctx(remote_upload_path) %> on <% ctx(process_location) %>"
          do:
            - bioinfo_error_notifier
        - when: <% succeeded() %>
@@ -154,13 +207,13 @@ tasks:
      action: core.local
      input:
        cwd: <% ctx(upload_hospital_staging_path) %>
-       cmd:  "rsync -vcrRL  ./.<% ctx(upload_path) %> <% ctx(upload_path_prefix) %>"
+       cmd:  "mkdir -p <% ctx(inbox_path) %> && rsync -vcrL  ./.<% ctx(analysis_subpath) %>/ <% ctx(inbox_path) %>/"
        timeout: 86400
      next:
        - when: <% failed() %>
          publish:
            - stderr: "The transfer of fastq files from hospital to <% ctx(process_location) %> failed."
-           - failed_step: "transfer_staging_dir -- couldn't transfer fastq-file(s) to <% ctx(upload_path) %> on <% ctx(process_location) %>"
+           - failed_step: "transfer_staging_dir -- couldn't transfer fastq-file(s) to <% ctx(inbox_path) %> on <% ctx(process_location) %>"
          do:
            - bioinfo_error_notifier
        - when: <% succeeded() %>
@@ -186,12 +239,12 @@ tasks:
   remove_staging_directory:
     action: core.local
     input:
-      cmd: rm -r <% ctx(upload_hospital_staging_path) %><% ctx(upload_path) %>
+      cmd: rm -r <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>
     next:
       - when: <% failed() %>
         publish:
           - stderr: <% result() %>
-          - failed_step: " remove_staging_directory -- Unable to remove staging directory <% ctx(upload_hospital_staging_path) %><% ctx(upload_path) %>"
+          - failed_step: " remove_staging_directory -- Unable to remove staging directory <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>"
         do:
           - bioinfo_error_notifier
 
@@ -202,9 +255,9 @@ tasks:
       to: <% ctx(mail_bioinfo) %>
       from: stanley@clinicalgenomics-as.se
       subject: "[DUCTUS][WP][ERROR] - Transfer to <% ctx(process_location) %>, <% ctx(analysis_name) %>"
-      body: Something went wrong during the pre-processing of <% ctx(analysis_name) %>, please investigate!!!\n Failure message -- <% ctx(failed_step) %>, <% ctx(stderr) %>  Workflow execution id - <% ctx().st2.action_execution_id %>  Host - Hospital  Processing location - <% ctx(process_location) %>
+      body: Something went wrong during the transfer of <% ctx(analysis_name) %>, please investigate!!!\n Failure message -- <% ctx(failed_step) %>, <% ctx(stderr) %>  Workflow execution id - <% ctx().st2.action_execution_id %>  Host - Hospital  Processing location - <% ctx(process_location) %>
     next:
-      - when: <% succeeded() %>
+      - when: <% completed() %>
         do:
           - update_processing_status_failed
 
