@@ -1,0 +1,17 @@
+---
+name: notify_pacbio_experiment
+pack: ductus
+description: Email bioinfo the warnings smrtlink_sensor raises about registered PacBio experiments.
+enabled: true
+
+trigger:
+  type: ductus.pacbio_experiment_warning
+
+criteria: {}
+
+action:
+  ref: ductus.notify_pacbio_experiment
+  parameters:
+    experiment: "{{ trigger.experiment }}"
+    severity: "{{ trigger.severity }}"
+    message: "{{ trigger.message }}"

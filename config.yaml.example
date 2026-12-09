@@ -1,7 +1,8 @@
 ---
-# Example pack config for the SMRT Link -> BAM transfer chain:
-#   sensors/smrtlink_sensor.py -> ductus.pacbio_run_complete
-#   -> rules/on_run_complete_transfer.yaml -> ductus.transfer_bams_to_cluster
+# Example pack config for the PacBio samplesheet -> SMRT Link -> BAM transfer chain:
+#   sensors/pacbio_samplesheet_sensor.py -> ductus.register_pacbio_experiment
+#   sensors/smrtlink_sensor.py -> ductus.pacbio_experiment_run_complete
+#   -> rules/on_experiment_complete_transfer.yaml -> ductus.transfer_bams_to_cluster
 #
 # Merge these keys into the pack's real config
 # (/opt/stackstorm/configs/ductus.yaml), fill in the values, then
@@ -18,6 +19,14 @@
 # SMRT Link. For the mock (tests/mock_smrtlink_server.py) this is plain http.
 base_url: "http://127.0.0.1:9999"
 ssl_verify: true
+
+# PacBio samplesheets: a .csv dropped here registers its Experiment (= SMRT
+# Link run name); that run is transferred to <dest_root>/<Experiment>/ when it
+# finishes. On the st2 host. Keep it separate from analysis_file_folders.
+pacbio_samplesheet_folders:
+  - "/tmp/smrtlink-mock/samplesheets"
+# Email once if a registered experiment is still not transferred after this.
+pacbio_experiment_stale_days: 7
 
 transfer:
   # "local" for an end-to-end test against the mock; "marvin"/"miarka" for real.

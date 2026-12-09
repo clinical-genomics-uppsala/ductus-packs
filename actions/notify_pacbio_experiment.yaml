@@ -1,0 +1,34 @@
+---
+name: notify_pacbio_experiment
+description: >
+  Emails bioinfo a warning or error that smrtlink_sensor raised about a
+  registered PacBio experiment (failed cells, no Complete cell, run never
+  found or never finished, run name ambiguous). Exists because a sensor
+  cannot send mail and a rule cannot read pack config.
+enabled: true
+runner_type: orquesta
+entry_point: workflows/notify_pacbio_experiment.yaml
+pack: ductus
+parameters:
+  context:
+    default: {}
+    immutable: true
+    type: object
+  workflow:
+    default: ductus.notify_pacbio_experiment
+    immutable: true
+    type: string
+  experiment:
+    required: true
+    type: string
+  severity:
+    description: WARNING or ERROR, used in the subject line.
+    required: true
+    type: string
+  message:
+    required: true
+    type: string
+  mail_bioinfo:
+    required: true
+    type: string
+    default: "{{ config_context.notification_mail_bioinfo }}"

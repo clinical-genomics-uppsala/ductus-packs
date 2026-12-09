@@ -1,0 +1,18 @@
+version: "1.0" # Orquesta version
+
+description: Email bioinfo about a PacBio experiment.
+
+input:
+  - experiment
+  - severity
+  - message
+  - mail_bioinfo
+
+tasks:
+  notify:
+    action: core.sendmail
+    input:
+      to: <% ctx(mail_bioinfo) %>
+      from: stanley@clinicalgenomics-as.se
+      subject: "[DUCTUS][WP][<% ctx(severity) %>] - PacBio experiment <% ctx(experiment) %>"
+      body: <% ctx(message) %>

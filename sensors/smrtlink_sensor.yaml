@@ -54,3 +54,50 @@
             type: "array"
             items:
               type: "object"
+    -
+      name: "pacbio_experiment_run_complete"
+      description: >
+        Fired once per registered experiment (a samplesheet registered via
+        ductus.register_pacbio_experiment) when the SMRT Link run of the same
+        name has finished: no collection is Ready or Running any more and at
+        least one is Complete. collection_paths holds the Complete collections
+        only; source_paths adds the samplesheet. Failed wells are listed in
+        failed_wells and reported separately via pacbio_experiment_warning.
+      payload_schema:
+        type: "object"
+        properties:
+          experiment:
+            type: "string"
+          run_uuid:
+            type: "string"
+          run_name:
+            type: "string"
+          collection_paths:
+            type: "array"
+            items:
+              type: "string"
+          source_paths:
+            type: "array"
+            items:
+              type: "string"
+          samplesheet_path:
+            type: "string"
+          failed_wells:
+            type: "array"
+            items:
+              type: "string"
+    -
+      name: "pacbio_experiment_warning"
+      description: >
+        Something about a registered PacBio experiment needs a human: failed
+        collections, no Complete collection, an ambiguous run name, or a run
+        not found or not finished within pacbio_experiment_stale_days.
+      payload_schema:
+        type: "object"
+        properties:
+          experiment:
+            type: "string"
+          severity:
+            type: "string"
+          message:
+            type: "string"

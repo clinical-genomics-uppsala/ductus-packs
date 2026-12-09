@@ -470,3 +470,24 @@
           rsync word-splits the string it is given for -e, so such a value
           cannot be passed through and is refused with a clear error.
         type: object
+
+  # PacBio samplesheets (ductus.pacbio_samplesheet_received ->
+  # ductus.register_pacbio_experiment). Folders ON THE ST2 HOST.
+  pacbio_samplesheet_folders:
+    description: >
+      Folders on the st2 host watched for PacBio bioinformatic samplesheets
+      (.csv, header Workpackage,Analysis,Experiment,Sample_ID,Description,PED,
+      Sex,Kommentar). Must not overlap analysis_file_folders, or the Illumina
+      analysis-file sensor would pick up the same sheets once enabled.
+    type: array
+    required: false
+    default: []
+  pacbio_experiment_stale_days:
+    description: >
+      Email a warning (once) when a registered PacBio experiment has not been
+      transferred this many days after its samplesheet was registered --
+      typically a run name that does not match the Experiment, or an aborted
+      run whose remaining cells stay Ready.
+    type: integer
+    required: false
+    default: 7

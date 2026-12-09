@@ -26,6 +26,7 @@ import importlib.util
 import json
 import os
 import sys
+import types
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -127,8 +128,15 @@ class FakeSensorService(object):
     def get_value(self, key, local=True, decrypt=False):
         return self.store.get(key)
 
-    def set_value(self, key, value):
+    def set_value(self, key, value, local=True, **kwargs):
         self.store[key] = value
+
+    def list_values(self, local=True, prefix=None):
+        return [
+            types.SimpleNamespace(name=k, value=v)
+            for k, v in sorted(self.store.items())
+            if prefix is None or k.startswith(prefix)
+        ]
 
     def dispatch(self, trigger, payload):
         self.dispatched.append({"trigger": trigger, "payload": payload})
@@ -654,6 +662,263 @@ class CorruptStateTests(unittest.TestCase):
         self.assertEqual(len(service.dispatched), 1)
         self.assertNotIn(sensor_mod.QUARANTINE_KEY, service.store)
 
+
+
+# ── Registered experiments (samplesheet Experiment == SMRT Link run name) ──
+
+EXP = "PBHG-16_260828"
+EXPERIMENT_TRIGGER = "ductus.pacbio_experiment_run_complete"
+WARNING_TRIGGER = "ductus.pacbio_experiment_warning"
+
+
+def register(service, experiment=EXP, status="pending", days_ago=0, **extra):
+    record = {
+        "experiment": experiment,
+        "samplesheet_path": "/sheets/{}.csv".format(experiment),
+        "n_samples": 5,
+        "registered_at": (
+            datetime.now(timezone.utc) - timedelta(days=days_ago)
+        ).isoformat(),
+        "status": status,
+    }
+    record.update(extra)
+    service.store[sensor_mod.EXPERIMENT_KEY_PREFIX + experiment] = json.dumps(record)
+
+
+def record_of(service, experiment=EXP):
+    return json.loads(service.store[sensor_mod.EXPERIMENT_KEY_PREFIX + experiment])
+
+
+def of(service, trigger):
+    return [d["payload"] for d in service.dispatched if d["trigger"] == trigger]
+
+
+class RegisteredExperimentTests(unittest.TestCase):
+
+    def _setup(self, collections, runs=None, state=None, fail_on=None, **reg):
+        client = FakeSMRTClient(
+            runs=runs if runs is not None else [make_run(name=EXP)],
+            collections={RUN_UUID: collections},
+            fail_on=fail_on,
+        )
+        sensor, service = build_sensor(client, state=state)
+        register(service, **reg)
+        return sensor, service, client
+
+    def _poll(self, collections, **kwargs):
+        sensor, service, _ = self._setup(collections, **kwargs)
+        sensor.poll()
+        return service
+
+    # -- the happy path --
+
+    def test_finished_run_dispatches_the_transfer(self):
+        service = self._poll([
+            make_collection(well="A01"),
+            make_collection(uid=COLL_UUID_2, ccs_id=CCS_ID_2, well="B01"),
+        ])
+
+        [payload] = of(service, EXPERIMENT_TRIGGER)
+        self.assertEqual(payload["experiment"], EXP)
+        self.assertEqual(payload["run_uuid"], RUN_UUID)
+        self.assertEqual(payload["collection_paths"], [
+            "/data/revio/test_run_001/1_A01", "/data/revio/test_run_001/1_B01",
+        ])
+        self.assertEqual(payload["failed_wells"], [])
+
+    def test_the_samplesheet_is_transferred_with_the_bams(self):
+        service = self._poll([make_collection()])
+
+        [payload] = of(service, EXPERIMENT_TRIGGER)
+        self.assertEqual(payload["source_paths"], [
+            "/data/revio/test_run_001/1_A01", "/sheets/{}.csv".format(EXP),
+        ])
+
+    def test_the_record_is_marked_dispatched(self):
+        service = self._poll([make_collection()])
+
+        record = record_of(service)
+        self.assertEqual(record["status"], "dispatched")
+        self.assertEqual(record["run_uuid"], RUN_UUID)
+        self.assertEqual(record["transferred_wells"], ["A01"])
+
+    def test_it_fires_only_once(self):
+        sensor, service, _ = self._setup([make_collection()])
+        sensor.poll()
+        sensor.poll()
+
+        self.assertEqual(len(of(service, EXPERIMENT_TRIGGER)), 1)
+
+    # -- matching --
+
+    def test_a_run_with_another_name_is_not_transferred(self):
+        service = self._poll([make_collection()], runs=[make_run(name="PBHG-17_260901")])
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+        self.assertEqual(record_of(service)["status"], "pending")
+
+    def test_the_match_is_case_sensitive(self):
+        service = self._poll([make_collection()], runs=[make_run(name=EXP.lower())])
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+
+    def test_attempts_are_separate_experiments(self):
+        """PBHG16_attempt1 registered; PBHG16_attempt2 is a different run."""
+        other = "dddddddd-0000-0000-0000-000000000002"
+        client = FakeSMRTClient(
+            runs=[make_run(name="PBHG16_attempt1"),
+                  make_run(name="PBHG16_attempt2", uid=other)],
+            collections={RUN_UUID: [make_collection(well="A01")],
+                         other: [make_collection(well="B01")]},
+        )
+        sensor, service = build_sensor(client)
+        register(service, experiment="PBHG16_attempt1")
+        sensor.poll()
+
+        [payload] = of(service, EXPERIMENT_TRIGGER)
+        self.assertEqual(payload["experiment"], "PBHG16_attempt1")
+        self.assertEqual(payload["collection_paths"], ["/data/revio/test_run_001/1_A01"])
+
+    def test_a_run_older_than_the_cutoff_is_still_matched(self):
+        service = self._poll(
+            [make_collection()], runs=[make_run(name=EXP, created_days_ago=90)]
+        )
+
+        self.assertEqual(len(of(service, EXPERIMENT_TRIGGER)), 1)
+
+    def test_a_run_already_triggered_generically_is_still_matched(self):
+        """The samplesheet arrived after the run had finished."""
+        service = self._poll(
+            [make_collection()],
+            state={RUN_UUID: {"name": EXP, "triggered": True}},
+        )
+
+        self.assertEqual(len(of(service, EXPERIMENT_TRIGGER)), 1)
+
+    def test_records_that_are_not_pending_are_ignored(self):
+        service = self._poll([make_collection()], status="dispatched")
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+
+    # -- not finished yet --
+
+    def test_a_running_collection_holds_the_whole_run(self):
+        service = self._poll([
+            make_collection(well="A01"),
+            make_collection(uid=COLL_UUID_2, ccs_id=CCS_ID_2, well="B01", status="Running"),
+        ])
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+        self.assertEqual(record_of(service)["status"], "pending")
+
+    def test_a_ready_collection_holds_the_whole_run(self):
+        service = self._poll([make_collection(status="Ready")])
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+
+    def test_an_unknown_status_is_treated_as_not_finished(self):
+        sensor, service, _ = self._setup([make_collection(status="Aborting")])
+        sensor.poll()
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+        self.assertIn("Aborting", service.logger.text("warning"))
+
+    def test_unanswered_collections_query_leaves_it_pending(self):
+        service = self._poll([make_collection()], fail_on=("/collections",))
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+        self.assertEqual(record_of(service)["status"], "pending")
+
+    # -- failures --
+
+    def test_failed_wells_are_skipped_and_reported(self):
+        service = self._poll([
+            make_collection(well="A01"),
+            make_collection(uid=COLL_UUID_2, ccs_id=CCS_ID_2, well="B01", status="Failed"),
+        ])
+
+        [payload] = of(service, EXPERIMENT_TRIGGER)
+        self.assertEqual(payload["collection_paths"], ["/data/revio/test_run_001/1_A01"])
+        self.assertEqual(payload["failed_wells"], ["B01"])
+        [warning] = of(service, WARNING_TRIGGER)
+        self.assertEqual(warning["severity"], "WARNING")
+        self.assertIn("B01", warning["message"])
+
+    def test_all_failed_transfers_nothing_and_raises_an_error(self):
+        service = self._poll([make_collection(status="Failed")])
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+        [warning] = of(service, WARNING_TRIGGER)
+        self.assertEqual(warning["severity"], "ERROR")
+        self.assertEqual(record_of(service)["status"], "failed")
+
+    def test_two_runs_with_the_same_name_transfer_nothing(self):
+        other = "dddddddd-0000-0000-0000-000000000002"
+        sensor, service, _ = self._setup(
+            [make_collection()],
+            runs=[make_run(name=EXP), make_run(name=EXP, uid=other)],
+        )
+        sensor.poll()
+        sensor.poll()
+
+        self.assertEqual(of(service, EXPERIMENT_TRIGGER), [])
+        [warning] = of(service, WARNING_TRIGGER)  # once, not every poll
+        self.assertEqual(warning["severity"], "ERROR")
+
+    # -- staleness --
+
+    def test_a_long_wait_warns_once_and_stays_pending(self):
+        sensor, service, _ = self._setup([], runs=[], days_ago=8)
+        sensor.poll()
+        sensor.poll()
+
+        [warning] = of(service, WARNING_TRIGGER)
+        self.assertEqual(warning["severity"], "WARNING")
+        self.assertIn("no SMRT Link run named", warning["message"])
+        self.assertEqual(record_of(service)["status"], "pending")
+
+    def test_a_short_wait_does_not_warn(self):
+        service = self._poll([], runs=[], days_ago=1)
+
+        self.assertEqual(of(service, WARNING_TRIGGER), [])
+
+    def test_a_stale_run_still_transfers_when_it_finishes(self):
+        sensor, service, client = self._setup([make_collection(status="Running")], days_ago=8)
+        sensor.poll()
+        client.collections[RUN_UUID] = [make_collection()]
+        sensor.poll()
+
+        self.assertEqual(len(of(service, WARNING_TRIGGER)), 1)
+        self.assertEqual(len(of(service, EXPERIMENT_TRIGGER)), 1)
+
+    def test_stale_days_comes_from_config(self):
+        client = FakeSMRTClient(runs=[])
+        sensor, service = build_sensor(
+            client, config={"base_url": "x", "pacbio_experiment_stale_days": 30}
+        )
+        register(service, days_ago=8)
+        sensor.poll()
+
+        self.assertEqual(of(service, WARNING_TRIGGER), [])
+
+    # -- robustness --
+
+    def test_a_corrupt_record_does_not_block_the_others(self):
+        sensor, service, _ = self._setup([make_collection()])
+        service.store[sensor_mod.EXPERIMENT_KEY_PREFIX + "broken"] = "{not json"
+        sensor.poll()
+
+        self.assertEqual(len(of(service, EXPERIMENT_TRIGGER)), 1)
+        self.assertIn("broken", service.logger.text("error"))
+
+    def test_no_registered_experiments_costs_no_extra_calls(self):
+        client = FakeSMRTClient(runs=[make_run(name=EXP)],
+                                collections={RUN_UUID: [make_collection(status="Running")]})
+        sensor, _ = build_sensor(client)
+        sensor.poll()
+
+        # Only the generic pass's own collections lookup.
+        self.assertEqual(sum("/collections" in c for c in client.calls), 1)
 
 
 if __name__ == "__main__":

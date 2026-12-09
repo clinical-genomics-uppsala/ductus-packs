@@ -1,0 +1,18 @@
+---
+name: 'register_pacbio_samplesheet'
+runner_type: 'python-script'
+description: >
+  Parses a PacBio bioinformatic samplesheet, checks that it names exactly one
+  Experiment (= the SMRT Link run name), and registers that experiment in the
+  datastore as pending (key ductus.pacbio.experiment.<Experiment>).
+  smrtlink_sensor picks it up from there and fires
+  ductus.pacbio_experiment_run_complete when the run finishes. Fails on a
+  malformed sheet and on an experiment that is already registered.
+enabled: true
+entry_point: 'register_pacbio_samplesheet.py'
+pack: ductus
+parameters:
+  samplesheet_path:
+    description: Absolute path to the samplesheet on the st2 host.
+    required: true
+    type: string

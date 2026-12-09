@@ -1,0 +1,17 @@
+---
+name: register_pacbio_experiment
+pack: ductus
+description: >
+  A new PacBio samplesheet registers its Experiment (= SMRT Link run name)
+  as pending; smrtlink_sensor transfers that run once it finishes.
+enabled: true
+
+trigger:
+  type: ductus.pacbio_samplesheet_received
+
+criteria: {}
+
+action:
+  ref: ductus.register_pacbio_experiment
+  parameters:
+    samplesheet_path: "{{ trigger.samplesheet_path }}"

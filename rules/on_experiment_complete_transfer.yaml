@@ -1,0 +1,23 @@
+---
+name: on_experiment_complete_transfer
+pack: ductus
+description: >
+  Transfer the BAMs of a registered PacBio experiment's finished SMRT Link
+  run -- every Complete collection, on-instrument-demultiplexed per-barcode
+  BAMs and unassigned reads included -- plus its samplesheet, into
+  <dest_root>/<Experiment>/ on the default destination, then wait until they
+  are verifiably there. The pipeline start will be chained after this, off
+  transfer_bams_to_cluster's dest_path output.
+enabled: true
+
+trigger:
+  type: ductus.pacbio_experiment_run_complete
+
+criteria: {}
+
+action:
+  ref: ductus.transfer_bams_to_cluster
+  parameters:
+    run_name: "{{ trigger.run_name }}"
+    dest_subdir: "{{ trigger.experiment }}"
+    source_paths: "{{ trigger.source_paths }}"

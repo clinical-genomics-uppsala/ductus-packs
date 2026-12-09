@@ -1,0 +1,16 @@
+---
+  class_name: "PacbioSamplesheetSensor"
+  entry_point: "pacbio_samplesheet_sensor.py"
+  description: "Sensor which watches pacbio_samplesheet_folders for new PacBio bioinformatic samplesheets"
+  poll_interval: 60
+  trigger_types:
+    -
+      name: "pacbio_samplesheet_received"
+      description: "A new PacBio samplesheet (.csv) appeared in one of pacbio_samplesheet_folders"
+      payload_schema:
+        type: "object"
+        properties:
+          samplesheet_path:
+            type: "string"
+          timestamp:
+            type: "string"

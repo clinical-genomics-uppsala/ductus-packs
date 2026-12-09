@@ -5,6 +5,13 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from lib.smrt_client import SMRTClient
+from lib.pacbio_samplesheet import (
+    EXPERIMENT_KEY_PREFIX,
+    STATUS_DISPATCHED,
+    STATUS_FAILED,
+    STATUS_PENDING,
+    dump_record,
+)
 
 # Subclasses PollingSensor: StackStorm's sensor plugin loader requires
 # run/add_trigger/update_trigger/remove_trigger, which plain `object` doesn't
@@ -30,6 +37,15 @@ STATE_KEY = "smrtlink.run_state"
 # Where a state value that cannot be decoded is copied before the sensor
 # refuses to run. Separate key so the original is recoverable by hand.
 QUARANTINE_KEY = "smrtlink.run_state.corrupt"
+
+# Registered experiments (samplesheet Experiment == SMRT Link run name).
+EXPERIMENT_TRIGGER = "ductus.pacbio_experiment_run_complete"
+WARNING_TRIGGER = "ductus.pacbio_experiment_warning"
+COLLECTION_COMPLETE = "Complete"
+COLLECTION_FAILED = "Failed"
+COLLECTION_IN_PROGRESS = ("Ready", "Running")
+KNOWN_COLLECTION_STATUSES = (COLLECTION_COMPLETE, COLLECTION_FAILED) + COLLECTION_IN_PROGRESS
+DEFAULT_STALE_DAYS = 7   # warn once if a registered run is still not transferred
 
 
 class SMRTLinkSensor(PollingSensor):
@@ -77,6 +93,11 @@ class SMRTLinkSensor(PollingSensor):
         runs = self._get_runs()
         if runs is None:
             return
+
+        # Independent of the run-level `triggered` flag and of the age cutoff
+        # below: a samplesheet can arrive after its run was triggered here,
+        # or after the run has aged out of the window.
+        self._match_experiments(runs)
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=RUN_MAX_AGE_DAYS)
 
@@ -294,6 +315,201 @@ class SMRTLinkSensor(PollingSensor):
             needs_demux,
         )
         return True
+
+    # ── Registered experiments ─────────────────────────────────
+    #
+    # ductus.register_pacbio_experiment writes one datastore key per
+    # samplesheet Experiment. Each poll, every pending one is looked up by
+    # SMRT Link run name. When all of that run's collections have finished
+    # (Complete or Failed), the Complete ones are handed to the transfer via
+    # EXPERIMENT_TRIGGER, and the record is marked so it never fires again.
+    # Anything that needs a human goes out as WARNING_TRIGGER (-> email).
+
+    def _pending_experiments(self):
+        try:
+            items = self._sensor_service.list_values(
+                local=False, prefix=EXPERIMENT_KEY_PREFIX
+            )
+        except Exception as e:
+            self._logger.error("Could not list registered PacBio experiments: %s", e)
+            return []
+        pending = []
+        for item in items or []:
+            try:
+                record = json.loads(item.value)
+            except (TypeError, ValueError):
+                self._logger.error(
+                    "Could not decode registered experiment %s; ignoring it "
+                    "until it is repaired or deleted", item.name
+                )
+                continue
+            if record.get("status") == STATUS_PENDING:
+                pending.append((item.name, record))
+        return pending
+
+    def _match_experiments(self, runs):
+        pending = self._pending_experiments()
+        if not pending:
+            return
+        runs_by_name = {}
+        for run in runs:
+            runs_by_name.setdefault(run.get("name"), []).append(run)
+        for key, record in pending:
+            try:
+                self._match_experiment(
+                    key, record, runs_by_name.get(record.get("experiment"), [])
+                )
+            except Exception as e:
+                # One bad record must not stop the others; retried next poll.
+                self._logger.error(
+                    "Could not process registered experiment %s: %s", key, e
+                )
+
+    def _match_experiment(self, key, record, matches):
+        experiment = record["experiment"]
+
+        if len(matches) > 1:
+            self._warn_once(
+                key, record, "ambiguous_warned", "ERROR",
+                "%d SMRT Link runs are named %s (%s). Not transferring any of "
+                "them: the samplesheet cannot say which one it means. Rename "
+                "the extra run(s) in SMRT Link."
+                % (len(matches), experiment,
+                   ", ".join(r.get("uniqueId", "?") for r in matches)),
+            )
+            return
+        if not matches:
+            self._check_stale(
+                key, record,
+                "no SMRT Link run named %s has been found -- check that the "
+                "Experiment in the samplesheet matches the run name exactly" % experiment,
+            )
+            return
+
+        run = matches[0]
+        collections = self._get_collections(run.get("uniqueId"))
+        if collections is None:
+            return  # SMRT Link did not answer; retry next poll
+        if not collections:
+            self._check_stale(key, record, "run %s has no collections yet" % experiment)
+            return
+
+        statuses = [c.get("status") for c in collections]
+        unknown = sorted({str(s) for s in statuses if s not in KNOWN_COLLECTION_STATUSES})
+        if unknown:
+            self._logger.warning(
+                "Run %s has collections in unrecognised status %s; treating "
+                "the run as not finished", experiment, ", ".join(unknown)
+            )
+        if unknown or any(s in COLLECTION_IN_PROGRESS for s in statuses):
+            self._check_stale(
+                key, record,
+                "run %s is not finished (collection statuses: %s)"
+                % (experiment, ", ".join(str(s) for s in statuses)),
+            )
+            return
+
+        complete = [c for c in collections if c.get("status") == COLLECTION_COMPLETE]
+        failed = [c for c in collections if c.get("status") == COLLECTION_FAILED]
+        failed_desc = ", ".join(
+            "%s (%s)" % (c.get("well"), c.get("context")) for c in failed
+        )
+        now = datetime.now(timezone.utc).isoformat()
+
+        if not complete:
+            self._notify(
+                experiment, "ERROR",
+                "Every collection of SMRT Link run %s Failed (%s). Nothing was "
+                "transferred." % (experiment, failed_desc),
+            )
+            record.update(status=STATUS_FAILED, run_uuid=run.get("uniqueId"),
+                          finished_at=now)
+            self._save_record(key, record)
+            return
+
+        missing_path = [c.get("well") for c in complete if not c.get("collectionPathUri")]
+        if missing_path:
+            self._logger.error(
+                "Run %s: Complete collection(s) %s have no collectionPathUri; "
+                "not dispatching, will retry next poll",
+                experiment, ", ".join(str(w) for w in missing_path),
+            )
+            return
+
+        collection_paths = [c["collectionPathUri"] for c in complete]
+        samplesheet_path = record.get("samplesheet_path")
+        payload = {
+            "experiment": experiment,
+            "run_uuid": run.get("uniqueId"),
+            "run_name": run.get("name"),
+            "collection_paths": collection_paths,
+            # What the transfer copies: the BAMs, plus the samplesheet so it
+            # lands next to them for the pipeline step that follows.
+            "source_paths": collection_paths + ([samplesheet_path] if samplesheet_path else []),
+            "samplesheet_path": samplesheet_path,
+            "failed_wells": [c.get("well") for c in failed],
+        }
+        self._sensor_service.dispatch(trigger=EXPERIMENT_TRIGGER, payload=payload)
+        self._logger.info(
+            "Dispatched %s for experiment %s (%d complete, %d failed collections)",
+            EXPERIMENT_TRIGGER, experiment, len(complete), len(failed),
+        )
+        if failed:
+            self._notify(
+                experiment, "WARNING",
+                "SMRT Link run %s finished with %d Failed collection(s): %s. "
+                "Transferring the %d Complete one(s) only."
+                % (experiment, len(failed), failed_desc, len(complete)),
+            )
+        record.update(
+            status=STATUS_DISPATCHED,
+            run_uuid=run.get("uniqueId"),
+            dispatched_at=now,
+            transferred_wells=[c.get("well") for c in complete],
+            failed_wells=[c.get("well") for c in failed],
+        )
+        self._save_record(key, record)
+
+    def _check_stale(self, key, record, situation):
+        """Warn once when a registered experiment has waited longer than
+        pacbio_experiment_stale_days. It stays pending afterwards: a late run
+        is still transferred, the email is only so nobody waits on it blind.
+        """
+        if record.get("stale_warned"):
+            return
+        try:
+            registered = datetime.fromisoformat(record["registered_at"])
+        except (KeyError, TypeError, ValueError):
+            return
+        days = self._config.get("pacbio_experiment_stale_days") or DEFAULT_STALE_DAYS
+        age = datetime.now(timezone.utc) - registered
+        if age < timedelta(days=days):
+            return
+        self._warn_once(
+            key, record, "stale_warned", "WARNING",
+            "Experiment %s was registered %d days ago (from %s) and has not "
+            "been transferred: %s. It stays registered and will be "
+            "transferred if the run finishes."
+            % (record["experiment"], age.days, record.get("samplesheet_path"), situation),
+        )
+
+    def _warn_once(self, key, record, flag, severity, message):
+        if record.get(flag):
+            return
+        self._notify(record["experiment"], severity, message)
+        record[flag] = True
+        self._save_record(key, record)
+
+    def _notify(self, experiment, severity, message):
+        log = self._logger.error if severity == "ERROR" else self._logger.warning
+        log("Experiment %s: %s", experiment, message)
+        self._sensor_service.dispatch(
+            trigger=WARNING_TRIGGER,
+            payload={"experiment": experiment, "severity": severity, "message": message},
+        )
+
+    def _save_record(self, key, record):
+        self._sensor_service.set_value(key, dump_record(record), local=False)
 
     # ── State store ────────────────────────────────────────────
 

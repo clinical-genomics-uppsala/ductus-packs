@@ -9,7 +9,12 @@ description: >
 
   Fires only on pacbio_run_complete. Runs routed to
   pacbio_run_complete_native_demux are not transferred by this rule.
-enabled: true
+
+  Disabled: superseded by on_experiment_complete_transfer, which transfers
+  only runs a samplesheet has registered. With both enabled every registered
+  run would be copied twice, once under its run name and once under its
+  Experiment.
+enabled: false
 
 trigger:
   type: ductus.pacbio_run_complete

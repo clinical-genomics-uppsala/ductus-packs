@@ -1,0 +1,53 @@
+version: "1.0" # Orquesta version
+
+description: >
+  Parse a PacBio samplesheet and register its Experiment for smrtlink_sensor.
+
+input:
+  - samplesheet_path
+  - mail_bioinfo
+
+vars:
+  - experiment: null
+  - stderr: null
+
+tasks:
+  register:
+    action: ductus.register_pacbio_samplesheet
+    input:
+      samplesheet_path: <% ctx(samplesheet_path) %>
+    next:
+      - when: <% succeeded() %>
+        publish:
+          - experiment: <% result().result.experiment %>
+        do:
+          - registered_notifier
+      - when: <% failed() %>
+        publish:
+          - stderr: <% result() %>
+        do:
+          - bioinfo_error_notifier
+
+  registered_notifier:
+    action: core.sendmail
+    input:
+      to: <% ctx(mail_bioinfo) %>
+      from: stanley@clinicalgenomics-as.se
+      subject: "[DUCTUS][WP][INFO] - PacBio experiment <% ctx(experiment) %> registered"
+      body: Samplesheet <% ctx(samplesheet_path) %> registered experiment <% ctx(experiment) %>. Its BAMs will be transferred once the SMRT Link run of that name has finished.
+
+  bioinfo_error_notifier:
+    action: core.sendmail
+    input:
+      to: <% ctx(mail_bioinfo) %>
+      from: stanley@clinicalgenomics-as.se
+      subject: "[DUCTUS][WP][ERROR] - PacBio samplesheet not registered"
+      body: Samplesheet <% ctx(samplesheet_path) %> could not be registered, so its run will NOT be transferred. Fix the sheet and drop it in again under a new file name.\n Failure message -- <% ctx(stderr) %> Workflow execution id - <% ctx().st2.action_execution_id %>
+    next:
+      - when: <% succeeded() %>
+        do:
+          - fail
+
+output:
+  - experiment: <% ctx(experiment) %>
+  - stderr: <% ctx(stderr) %>

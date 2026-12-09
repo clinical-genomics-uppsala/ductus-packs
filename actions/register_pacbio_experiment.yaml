@@ -1,0 +1,28 @@
+---
+name: register_pacbio_experiment
+description: >
+  Registers the Experiment named in a PacBio samplesheet as pending, so the
+  matching SMRT Link run is transferred when it finishes. Emails bioinfo the
+  outcome either way: a sheet that fails validation would otherwise sit in
+  the folder, marked processed, with nobody aware it was never registered.
+enabled: true
+runner_type: orquesta
+entry_point: workflows/register_pacbio_experiment.yaml
+pack: ductus
+parameters:
+  context:
+    default: {}
+    immutable: true
+    type: object
+  workflow:
+    default: ductus.register_pacbio_experiment
+    immutable: true
+    type: string
+  samplesheet_path:
+    description: Absolute path to the samplesheet on the st2 host.
+    required: true
+    type: string
+  mail_bioinfo:
+    required: true
+    type: string
+    default: "{{ config_context.notification_mail_bioinfo }}"
