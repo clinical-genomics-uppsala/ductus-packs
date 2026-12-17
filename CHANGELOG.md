@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.3.0](https://github.com/clinical-genomics-uppsala/ductus-packs/compare/v4.2.1...v4.3.0) (2026-12-17)
+
+
+### Features
+
+* **workflows:** create inbox dir via service ([55a3880](https://github.com/clinical-genomics-uppsala/ductus-packs/commit/55a3880519b3dc52e2856854926b66ae2031f86c))
+* **workflows:** create inbox dir via service ([65f6af6](https://github.com/clinical-genomics-uppsala/ductus-packs/commit/65f6af6bdcb87728dff7953321ca6d0fb20a7da8))
+
 ## [4.2.1](https://github.com/clinical-genomics-uppsala/ductus-packs/compare/v4.2.0...v4.2.1) (2026-11-13)
 
 
