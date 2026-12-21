@@ -248,9 +248,10 @@ tasks:
 
   upload_sequencerun:
     join: 1
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "response=$(curl -s --write-out '%{http_code}' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X POST -F 'samplesheet=@<% ctx(samplesheet_file) %>' -F 'runinfo=@<% ctx(runinfo_file) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_sequence_run_upload_illumina_url) %>);echo $response; [ \"$response\" = \"201\" ]"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "response=$(curl -s --write-out '%{http_code}' -H \"Authorization: Api-Key $API_KEY\" -X POST -F 'samplesheet=@<% ctx(samplesheet_file) %>' -F 'runinfo=@<% ctx(runinfo_file) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_sequence_run_upload_illumina_url) %>);echo $response; [ \"$response\" = \"201\" ]"
     retry:
       delay: 10
       count: 5

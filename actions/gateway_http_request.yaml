@@ -1,0 +1,40 @@
+---
+name: gateway_http_request
+description: >
+  Works like core.http, but for requests to a processing cluster gateway. The API key is
+  passed as a secret parameter and sent in the apikey header, so st2 masks it in the
+  execution. With core.http the key has to be passed in headers, which st2 shows in clear text.
+enabled: true
+runner_type: http-request
+pack: ductus
+parameters:
+  api_key:
+    description: Gateway API key, sent in the apikey header.
+    type: string
+    required: true
+    secret: true
+  # Built from api_key when the action runs, and not stored with the execution's parameters.
+  # "{{api_key}}" is written without spaces so that st2 JSON-escapes the value.
+  headers:
+    type: object
+    default:
+      apikey: "{{api_key}}"
+      Content-Type: application/json
+    immutable: true
+  method:
+    description: HTTP method to use.
+    type: string
+    default: GET
+    enum:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+  body:
+    description: Body to send with the request.
+    type: string
+  timeout:
+    description: Timeout for the HTTP request.
+    type: number
+    default: 60
