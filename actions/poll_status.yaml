@@ -15,6 +15,7 @@ parameters:
     default: {}
   remote_api_key:
     type: 'string'
+    secret: true
     default: None
   verify_ssl_cert:
     type: 'boolean'
