@@ -134,21 +134,24 @@ tasks:
           - update_processing_status_being_uploaded
 
   create_inbox_experiment_dir:
-    action: core.local
+    action: core.http
     input:
-      cmd: >
-        curl -s -X POST --data '{"path": "<% ctx(inbox_path) %>" }'
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
+      method: "POST"
+      body: '{"path": "<% ctx(inbox_path) %>"}'
+      headers:
+        apikey: <% ctx(gateway_api_key) %>
+        Content-Type: application/json
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: create_folder_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: create_folder_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_create_inbox_experiment_dir
       - when: <% failed() %>
         publish:
           - stderr: <% result() %>
-          - failed_step: "create_folders -- Couldn't create inbox folder <% ctx(inbox_path) %>"
+          - failed_step: "create_inbox_experiment_dir -- Couldn't create inbox folder <% ctx(inbox_path) %>"
         do:
           - bioinfo_error_notifier
 
