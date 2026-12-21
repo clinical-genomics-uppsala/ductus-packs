@@ -13,7 +13,7 @@ parameters:
   body:
     type: 'object'
     default: {}
-  uppmax_api_key:
+  remote_api_key:
     type: 'string'
     default: None
   verify_ssl_cert:
@@ -28,4 +28,3 @@ parameters:
   ignore_result:
     type: 'boolean'
     default: false
-  

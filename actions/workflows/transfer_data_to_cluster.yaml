@@ -159,7 +159,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(create_folder_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
     next:
       - when: <% succeeded() %>
         do: update_processing_status_being_uploaded

@@ -187,10 +187,10 @@ class PollStatus(Action):
         uppmax_mode,
         verify_ssl_cert,
         max_retries=3,
-        uppmax_api_key=None,
+        remote_api_key=None,
     ):
         #start_response = self.post_to_endpoint(
-        #    url, body, uppmax_mode, verify_ssl_cert, uppmax_api_key
+        #    url, body, uppmax_mode, verify_ssl_cert, remote_api_key
         #)
         #status_link = start_response["url"]
         status_link = url
@@ -200,7 +200,7 @@ class PollStatus(Action):
             ignore_result,
             verify_ssl_cert,
             max_retries,
-            uppmax_api_key,
+            remote_api_key,
         )
         return status_val, {
             "response_from_last_status_check": status_response,
