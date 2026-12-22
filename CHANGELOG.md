@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.3.1](https://github.com/clinical-genomics-uppsala/ductus-packs/compare/v4.3.0...v4.3.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* make api-key in poll_status a secret ([b0c60be](https://github.com/clinical-genomics-uppsala/ductus-packs/commit/b0c60be6f3e1851404da783c7f6e27fc2f3b460c))
+* make api-key in poll_status a secret ([0f4c54a](https://github.com/clinical-genomics-uppsala/ductus-packs/commit/0f4c54a1eed097369ab8ca6043354d55096d84d7))
+
 ## [4.3.0](https://github.com/clinical-genomics-uppsala/ductus-packs/compare/v4.2.1...v4.3.0) (2026-12-17)
 
 
