@@ -33,9 +33,10 @@ tasks:
          - get_analysis_information
 
   get_analysis_information:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_get_analysis_tasks_url) %>?analysis_name=<% ctx(analysis_id) %>"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "curl -H \"Authorization: Api-Key $API_KEY\" <% ctx(processing_api_service_url) %><% ctx(processing_api_get_analysis_tasks_url) %>?analysis_name=<% ctx(analysis_id) %>"
     next:
       - when: <% succeeded() %>
         publish: 
@@ -79,9 +80,10 @@ tasks:
           - archive_failed
 
   get_sequence_files:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_archive_fastq_files_url) %>?analysis_name=<% ctx(analysis_id) %>"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "curl -H \"Authorization: Api-Key $API_KEY\" <% ctx(processing_api_service_url) %><% ctx(processing_api_archive_fastq_files_url) %>?analysis_name=<% ctx(analysis_id) %>"
     next:
       - when: <% succeeded() %>
         publish:
@@ -117,9 +119,10 @@ tasks:
           - archive_failed
   
   export_analysis_information:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>'  <% ctx(processing_api_service_url) %><% ctx(processing_api_get_analysis_task_url) %>?analysis_name=<% ctx(analysis_id) %>  > samples_and_settings.json"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "curl -H \"Authorization: Api-Key $API_KEY\"  <% ctx(processing_api_service_url) %><% ctx(processing_api_get_analysis_task_url) %>?analysis_name=<% ctx(analysis_id) %>  > samples_and_settings.json"
       cwd: <% ctx(sequence_file_archive_location) %>
     next:
       - when: <% failed() %>

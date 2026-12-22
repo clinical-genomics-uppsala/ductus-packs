@@ -53,9 +53,10 @@ tasks:
           - update_processing_status_failed
 
   update_processing_status_started:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"PR\"}' -H 'Content-Type: application/json' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"PR\"}' -H 'Content-Type: application/json' -H \"Authorization: Api-Key $API_KEY\" -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
     next:
       - when: <% succeeded() %>
         do:
@@ -86,15 +87,16 @@ tasks:
           - update_processing_status_failed
 
   create_analysis_folder:
-    action: core.local
+    action: ductus.gateway_http_request
     input:
-      cmd: >
-        curl -s -X POST --data '{"path": "<% ctx(analysis_folder_path) %>" }'
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
+      method: "POST"
+      body: '{"path": "<% ctx(analysis_folder_path) %>"}'
+      api_key: <% ctx(gateway_api_key) %>
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: create_folder_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: create_folder_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_create_folder_status
       - when: <% failed() %>
@@ -109,7 +111,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(create_folder_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
     next:
       - when: <% succeeded() %>
         do: run_pipeline
@@ -122,19 +124,20 @@ tasks:
           - update_processing_status_failed
 
   run_pipeline:
-    action: core.local
+    action: ductus.gateway_http_request
     input:
-      cmd: >
-        curl -s -X POST --data '{
-        "analysis_path": "<% ctx(analysis_folder_path) %>",
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>start_analysis/
+      method: "POST"
+      body: >
+        {"analysis_path": "<% ctx(analysis_folder_path) %>",
         "runscript": "<% ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('run_script') %>",
         "inbox_path": "<% ctx(process_host_proj_path) %>/inbox/<% ctx(workpackage) %>_<% ctx(analysis) %>/<% ctx(analysis_name) %>",
-        "parameters": "<% ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('parameters') %>" }' 
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>start_analysis/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+        "parameters": "<% ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('parameters') %>"}
+      api_key: <% ctx(gateway_api_key) %>
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: analysis_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: analysis_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_analysis_status
           - bioinfo_analysis_started
@@ -151,7 +154,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(analysis_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
       timeout: <% ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('timeout', 259200) %>
     next:
       - when: <% succeeded() %>
@@ -183,15 +186,16 @@ tasks:
           - update_processing_status_failed
 
   create_outbox_folder:
-    action: core.local
+    action: ductus.gateway_http_request
     input:
-      cmd: >
-        curl -s -X POST --data '{"path": "<% ctx(outbox_folder) %>" }'
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
+      method: "POST"
+      body: '{"path": "<% ctx(outbox_folder) %>"}'
+      api_key: <% ctx(gateway_api_key) %>
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: create_outbox_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: create_outbox_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_create_outbox_status
       - when: <% failed() %>
@@ -206,7 +210,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(create_outbox_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
     next:
       - when: <% succeeded() %>
         do: sync_data_to_outbox
@@ -219,19 +223,20 @@ tasks:
           - update_processing_status_failed
 
   sync_data_to_outbox:
-    action: core.local
+    action: ductus.gateway_http_request
     input:
-      cmd: >
-        curl -s -X POST --data '{
-        "source_directory": "<% ctx(analysis_folder_path) %>",
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>sync_directory/
+      method: "POST"
+      body: >
+        {"source_directory": "<% ctx(analysis_folder_path) %>",
         "destination_directory": "<% ctx(outbox_folder) %>",
-        "filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('outbox_files_and_folders', []))%>,
-        "may_exist_filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('outbox_files_and_folders_that_may_exist', [])) %> }' 
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>sync_directory/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+        "filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('outbox_files_and_folders', [])) %>,
+        "may_exist_filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('outbox_files_and_folders_that_may_exist', [])) %>}
+      api_key: <% ctx(gateway_api_key) %>
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: sync_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: sync_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_sync_to_outbox_status
       - when: <% failed() %>
@@ -246,7 +251,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(sync_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
       timeout: 1200
     next:
       - when: <% succeeded() %>
@@ -260,9 +265,10 @@ tasks:
           - update_processing_status_failed
 
   set_ready_for_download:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"RD\"}' -H 'Content-Type: application/json' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"RD\"}' -H 'Content-Type: application/json' -H \"Authorization: Api-Key $API_KEY\" -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
     next:
       - when: <% succeeded() %>
         do: generate_cold_storage_path
@@ -291,15 +297,16 @@ tasks:
           - bioinfo_error_notifier
 
   create_cold_storage_folder:
-    action: core.local
+    action: ductus.gateway_http_request
     input:
-      cmd: >
-        curl -s -X POST --data '{"path": "<% ctx(cold_storage_folder) %>" }'
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
+      method: "POST"
+      body: '{"path": "<% ctx(cold_storage_folder) %>"}'
+      api_key: <% ctx(gateway_api_key) %>
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: create_cold_storage_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: create_cold_storage_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_create_cold_storage_status
       - when: <% failed() %>
@@ -313,7 +320,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(create_cold_storage_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
     next:
       - when: <% succeeded() %>
         do: sync_data_to_cold_storage
@@ -325,19 +332,20 @@ tasks:
           - bioinfo_error_notifier
 
   sync_data_to_cold_storage:
-    action: core.local
+    action: ductus.gateway_http_request
     input:
-      cmd: >
-        curl -s -X POST --data '{
-        "source_directory": "<% ctx(analysis_folder_path) %>",
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>sync_directory/
+      method: "POST"
+      body: >
+        {"source_directory": "<% ctx(analysis_folder_path) %>",
         "destination_directory": "<% ctx(cold_storage_folder) %>",
-        "filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('cold_storage_files_and_folders', []))%>,
-        "may_exist_filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('cold_storage_files_and_folders_that_may_exist', [])) %> }' 
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>sync_directory/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+        "filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('cold_storage_files_and_folders', [])) %>,
+        "may_exist_filter": <% json_dump(ctx(process_settings).get(ctx(workpackage)).get(ctx(analysis)).get('cold_storage_files_and_folders_that_may_exist', [])) %>}
+      api_key: <% ctx(gateway_api_key) %>
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: sync_to_cold_storage_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: sync_to_cold_storage_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_sync_to_cold_storage_status
       - when: <% failed() %>
@@ -351,7 +359,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(sync_to_cold_storage_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
     next:
       - when: <% failed() %>
         publish:
@@ -385,9 +393,10 @@ tasks:
           - fail
 
   update_processing_status_failed:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"FA\"}' -H 'Content-Type: application/json' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"FA\"}' -H 'Content-Type: application/json' -H \"Authorization: Api-Key $API_KEY\" -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
     next:
       - when: <% succeeded() %>
         do:

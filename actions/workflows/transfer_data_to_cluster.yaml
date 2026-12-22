@@ -39,9 +39,10 @@ vars:
 
 tasks:
   get_fastq_file_list:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_fastq_files_url) %>?analysis_name=<% ctx(analysis_name) %> | python3 -c 'import sys; import json; print(json.dumps([d[\"path\"] for d in json.load(sys.stdin)]))'"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "curl -H \"Authorization: Api-Key $API_KEY\" <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_fastq_files_url) %>?analysis_name=<% ctx(analysis_name) %> | python3 -c 'import sys; import json; print(json.dumps([d[\"path\"] for d in json.load(sys.stdin)]))'"
     next:
       - when: <% succeeded() %>
         publish: fastq_files=<% result().stdout %>
@@ -55,9 +56,10 @@ tasks:
           - bioinfo_error_notifier
  
   get_upload_path:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_task_url) %>?analysis_name=<% ctx(analysis_name) %> | python3 -c 'import sys; import json; data=json.load(sys.stdin); print(f\"\"\"/{data[\"workpackage\"]}_{data[\"analysis\"]}/{data[\"analysis_name\"]}\"\"\")'"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "curl -H \"Authorization: Api-Key $API_KEY\" <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_task_url) %>?analysis_name=<% ctx(analysis_name) %> | python3 -c 'import sys; import json; data=json.load(sys.stdin); print(f\"\"\"/{data[\"workpackage\"]}_{data[\"analysis\"]}/{data[\"analysis_name\"]}\"\"\")'"
     next:
       - when: <% succeeded() %>
         publish:
@@ -91,9 +93,10 @@ tasks:
          - bioinfo_error_notifier
 
   create_json_file_staging:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_task_url) %>?analysis_name=<% ctx(analysis_name) %>  > <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>/samples_and_settings.json"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "curl -H \"Authorization: Api-Key $API_KEY\" <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_task_url) %>?analysis_name=<% ctx(analysis_name) %>  > <% ctx(upload_hospital_staging_path) %><% ctx(analysis_subpath) %>/samples_and_settings.json"
     next:
       - when: <% succeeded() %>
         do:
@@ -134,21 +137,22 @@ tasks:
           - update_processing_status_being_uploaded
 
   create_inbox_experiment_dir:
-    action: core.local
+    action: ductus.gateway_http_request
     input:
-      cmd: >
-        curl -s -X POST --data '{"path": "<% ctx(inbox_path) %>" }'
-        -k <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
-        -H 'apikey: <% ctx(gateway_api_key) %>'
+      url: <% ctx(process_host_url) %>:<% ctx(process_host_gateway_port) %><% ctx(job_status_url) %>create_directory/
+      method: "POST"
+      body: '{"path": "<% ctx(inbox_path) %>"}'
+      api_key: <% ctx(gateway_api_key) %>
+      verify_ssl_cert: false
     next:
       - when: <% succeeded() %>
-        publish: create_folder_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().stdout.link.split("/")[-1]) %>
+        publish: create_folder_status_url=<% concat(ctx(process_host_url),":",ctx(process_host_gateway_port),ctx(job_status_url),result().body.link.split("/")[-1]) %>
         do:
           - poll_create_inbox_experiment_dir
       - when: <% failed() %>
         publish:
           - stderr: <% result() %>
-          - failed_step: "create_folders -- Couldn't create inbox folder <% ctx(inbox_path) %>"
+          - failed_step: "create_inbox_experiment_dir -- Couldn't create inbox folder <% ctx(inbox_path) %>"
         do:
           - bioinfo_error_notifier
 
@@ -156,7 +160,7 @@ tasks:
     action: ductus.poll_status
     input:
       url: <% ctx(create_folder_status_url) %>
-      uppmax_api_key: <% ctx(gateway_api_key) %>
+      remote_api_key: <% ctx(gateway_api_key) %>
     next:
       - when: <% succeeded() %>
         do: update_processing_status_being_uploaded
@@ -168,9 +172,10 @@ tasks:
           - bioinfo_error_notifier
 
   update_processing_status_being_uploaded:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"BU\"}' -H 'Content-Type: application/json' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"BU\"}' -H 'Content-Type: application/json' -H \"Authorization: Api-Key $API_KEY\" -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
     next:
       - when: <% failed() %>
         publish:
@@ -222,9 +227,10 @@ tasks:
 
 
   update_processing_status_upload_completed:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"UC\"}' -H 'Content-Type: application/json' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"UC\"}' -H 'Content-Type: application/json' -H \"Authorization: Api-Key $API_KEY\" -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
     next:
       - when: <% failed() %>
         publish:
@@ -262,9 +268,10 @@ tasks:
           - update_processing_status_failed
 
   update_processing_status_failed:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"FA\"}' -H 'Content-Type: application/json' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -d  '{\"analysis_status\": \"FA\"}' -H 'Content-Type: application/json' -H \"Authorization: Api-Key $API_KEY\" -X PUT <% ctx(processing_api_service_url) %><% ctx(processing_api_analysis_update_status_url) %><% ctx(analysis_name) %>/); if [ $status != '202' ]; then echo $status; exit 1; fi"
     next:
       - when: <% succeeded() %>
         do:

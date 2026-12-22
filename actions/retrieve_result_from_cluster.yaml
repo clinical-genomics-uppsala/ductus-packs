@@ -53,6 +53,7 @@ parameters:
     required: true
     type: string
     default: "{{ config_context.processing_api_access_key }}"
+    secret: true
   processing_api_analysis_tasks_url:
     required: true
     type: string

@@ -1,0 +1,22 @@
+---
+name: local_with_api_key
+description: >
+  Works like core.local, but takes an API key as a secret parameter and exposes it to the
+  command as the environment variable API_KEY. Refer to "$API_KEY" in cmd instead of putting
+  the key in the command line: st2 masks the secret parameter, but shows cmd in clear text.
+enabled: true
+runner_type: local-shell-cmd
+pack: ductus
+parameters:
+  api_key:
+    description: API key, available to the command as $API_KEY.
+    type: string
+    required: true
+    secret: true
+  # Built from api_key when the action runs, and not stored with the execution's parameters.
+  # "{{api_key}}" is written without spaces so that st2 JSON-escapes the value.
+  env:
+    type: object
+    default:
+      API_KEY: "{{api_key}}"
+    immutable: true
