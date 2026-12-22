@@ -88,9 +88,10 @@ tasks:
           - mark_as_failed
 
   get_lanes_to_demultiplex:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-       cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' '<% ctx(processing_api_service_url) %><% ctx(processing_api_lanes_to_demultiplex_url) %><% ctx(runfolder) %>/?demux_status=SR' | python3 -c 'import json; import sys; print(\"\".join([str(lane) for lane in json.load(sys.stdin)]))'"
+       api_key: <% ctx(processing_api_access_key) %>
+       cmd: "curl -H \"Authorization: Api-Key $API_KEY\" '<% ctx(processing_api_service_url) %><% ctx(processing_api_lanes_to_demultiplex_url) %><% ctx(runfolder) %>/?demux_status=SR' | python3 -c 'import json; import sys; print(\"\".join([str(lane) for lane in json.load(sys.stdin)]))'"
     next:
       - when: <% succeeded() %>
         publish: 
@@ -184,9 +185,10 @@ tasks:
           - mark_as_failed
 
   get_samples:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-       cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' '<% ctx(processing_api_service_url) %><% ctx(processing_api_samples_list_url) %>server/?sequence_run__run_id=<% ctx(runfolder) %>' | python3 -c 'import json; import sys; print(json.dumps([(sample[\"sample_id\"], sample[\"experiment_id\"], sample[\"lane\"], sample[\"sequence_run\"][\"nr_of_reads\"]) for sample in json.load(sys.stdin)]))'"
+       api_key: <% ctx(processing_api_access_key) %>
+       cmd: "curl -H \"Authorization: Api-Key $API_KEY\" '<% ctx(processing_api_service_url) %><% ctx(processing_api_samples_list_url) %>server/?sequence_run__run_id=<% ctx(runfolder) %>' | python3 -c 'import json; import sys; print(json.dumps([(sample[\"sample_id\"], sample[\"experiment_id\"], sample[\"lane\"], sample[\"sequence_run\"][\"nr_of_reads\"]) for sample in json.load(sys.stdin)]))'"
     next:
       - when: <% succeeded() %>
         publish: 
@@ -202,9 +204,10 @@ tasks:
           - mark_as_failed
 
   get_ignored_samples:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-       cmd: "curl -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' '<% ctx(processing_api_service_url) %><% ctx(processing_api_samples_list_url) %>instrument/?sequence_run__run_id=<% ctx(runfolder) %>' | python3 -c 'import json; import sys; print(json.dumps([(sample[\"sample_id\"], sample[\"experiment_id\"]) for sample in json.load(sys.stdin)]))'"
+       api_key: <% ctx(processing_api_access_key) %>
+       cmd: "curl -H \"Authorization: Api-Key $API_KEY\" '<% ctx(processing_api_service_url) %><% ctx(processing_api_samples_list_url) %>instrument/?sequence_run__run_id=<% ctx(runfolder) %>' | python3 -c 'import json; import sys; print(json.dumps([(sample[\"sample_id\"], sample[\"experiment_id\"]) for sample in json.load(sys.stdin)]))'"
     next:
       - when: <% succeeded() %>
         publish: 
@@ -267,9 +270,10 @@ tasks:
           - mark_as_failed
     
   add_fastq_information:
-    action: core.local
+    action: ductus.local_with_api_key
     input:
-      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -H 'Authorization: Api-Key <% ctx(processing_api_access_key) %>' -X POST -F 'update_json=@<% ctx(fastq_update_file) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_samples_update_fastq_json_url) %>); echo $status; [ $status -eq '200' ]"
+      api_key: <% ctx(processing_api_access_key) %>
+      cmd: "status=$(curl -o /dev/null -s --write-out '%{http_code}' -H \"Authorization: Api-Key $API_KEY\" -X POST -F 'update_json=@<% ctx(fastq_update_file) %>' <% ctx(processing_api_service_url) %><% ctx(processing_api_samples_update_fastq_json_url) %>); echo $status; [ $status -eq '200' ]"
     retry:
       delay: 10
       count: 5
