@@ -129,7 +129,7 @@ tasks:
       to: <% ctx(mail_bioinfo) %>
       from: "stanley@clinicalgenomics-as.se"
       subject: "'[DUCTUS][WP][ERROR] - Archiving, <% ctx(runfolder_name) %>'"
-      body: Something went wrong during the archiving of <% ctx(runfolder_name) %>, please investigate!!!\n Failure message -- <% ctx(failed_step) %>, <% ctx(stderr)% >
+      body: Something went wrong during the archiving of <% ctx(runfolder_name) %>, please investigate!!!\n Failure message -- <% ctx(failed_step) %>, <% ctx(stderr) %>
     next:
       - when: <% succeeded() %>
         do:
