@@ -5,7 +5,13 @@
       "release-type": "simple",
       "package-name": "ductus-packs",
       "bump-minor-pre-major": true,
-      "include-v-in-tag": true
+      "include-v-in-tag": true,
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "pack.yaml"
+        }
+      ]
     }
   },
   "bootstrap-sha": "c9d6b1d0fe1b0c45cd329093b95ce25a8e666d4c"
